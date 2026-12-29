@@ -1,7 +1,7 @@
 const schemas = require('../schema/history.schema');
 const pool    = require('../pool');
 
-const HISTORY_BATCH_SIZE = 2000;
+const HISTORY_BATCH_SIZE = 500;
 
 /**
  * Get history by period, in batches of HISTORY_BATCH_SIZE records.
