@@ -3,7 +3,7 @@ const { pipeline } = require('stream/promises');
 const schemas = require('../schema/history.schema');
 const pool    = require('../pool');
 
-const HISTORY_BATCH_SIZE = 100;
+const HISTORY_BATCH_SIZE = 500;
 
 // Flood repeats the whole shop configuration in every receipt: these fields are not returned
 const FLOOD_DEVICE_SUPERFLUOUS = ['placeData', 'companyData', 'settings'];
