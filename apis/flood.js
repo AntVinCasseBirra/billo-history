@@ -22,6 +22,8 @@ async function saveHistory(request, response){
 
         const days = helper.getDaysBetween(schema.data.fromPeriod, schema.data.toPeriod);
 
+        response.sendStatus(200);
+
         // Get connection
         connection = await pool.getConnection();
 
