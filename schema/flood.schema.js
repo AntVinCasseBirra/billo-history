@@ -10,4 +10,11 @@ const syncSchema =
         }
     );
 
-module.exports = {syncSchema};
+const getGroupSchema = 
+    z.object(
+        {
+            idGroup : z.coerce.number().int().positive()
+        }
+    );
+
+module.exports = {syncSchema, getGroupSchema};

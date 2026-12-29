@@ -17,4 +17,11 @@ const getHistorySchema =
         }
     );
 
-module.exports = {getHistorySchema};
+const hasHistorySchema = 
+    z.object(
+        {
+            idGroup : z.coerce.number().int().positive()
+        }
+    );
+
+module.exports = {getHistorySchema, hasHistorySchema};

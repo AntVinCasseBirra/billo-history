@@ -2,6 +2,21 @@ const schemas = require('../schema/flood.schema');
 const helper  = require('../helper');
 const pool    = require('../pool');
 
+// Flood includes API keys and passwords (payments, cash machines...): they must never be returned
+const SECRET_FIELD = /(apiKey|token|password|secret|privateKey)$/i;
+
+/**
+ * Parse a Flood JSON response removing its secrets
+ * @param {string|null} text 
+ */
+function parseWithoutSecrets(text){
+    return JSON.parse(
+        text,
+        // Booleans such as "hasWebsiteApiKey" are not secrets
+        (key, value) => SECRET_FIELD.test(key) && typeof value !== 'boolean' ? undefined : value
+    );
+}
+
 /**
  * Save history
  * @param {import('express').Request} request 
@@ -240,4 +255,50 @@ async function saveHistory(request, response){
 
 }
 
-module.exports = { saveHistory };
+/**
+ * Get group, companies and stores of a Flood group
+ * @param {import('express').Request} request 
+ * @param {import('express').Response} response 
+ */
+async function getGroup(request, response){
+
+    const schema = await schemas.getGroupSchema.safeParseAsync(request.query);
+    if(!schema.success){
+        response.status(400).json({ error: "Invalid parameters", details: schema.error.issues });
+        return;
+    }
+
+    try{
+
+        const [row] = await pool.query(
+            `SELECT id_group, \`group\`, companies, stores
+             FROM groups_flood_data
+             WHERE id_group = ?
+             ORDER BY id DESC
+             LIMIT 1`,
+            [schema.data.idGroup]
+        );
+
+        if(!row){
+            response.status(404).json({ error: "Group not found" });
+            return;
+        }
+
+        // The columns hold the raw Flood responses: only their content is returned
+        response.json(
+            {
+                idGroup   : row.id_group,
+                group     : parseWithoutSecrets(row.group)?.data ?? null,
+                companies : parseWithoutSecrets(row.companies)?.data?.data ?? [],
+                stores    : parseWithoutSecrets(row.stores)?.data?.data ?? []
+            }
+        );
+
+    }catch(e){
+        console.error("Error reading group", e);
+        response.status(500).json({ error: "Error reading group" });
+    }
+
+}
+
+module.exports = { saveHistory, getGroup };

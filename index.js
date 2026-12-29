@@ -13,8 +13,10 @@ app.use(proxy);
 
 // Flood
 app.post("/api/v1/flood/saveHistory", flood.saveHistory);
+app.get("/api/v1/flood/getGroup", flood.getGroup);
 
 // History
+app.get("/api/v1/hasHistory", history.hasHistory);
 app.get("/api/v1/getHistory", history.getHistory);
 
 app.listen(process.env.PORT, () => {

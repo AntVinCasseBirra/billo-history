@@ -176,4 +176,48 @@ async function getHistory(request, response){
 
 }
 
-module.exports = { getHistory };
+/**
+ * Tell whether a group has historical data, and for which periods
+ * @param {import('express').Request} request 
+ * @param {import('express').Response} response 
+ */
+async function hasHistory(request, response){
+
+    const schema = await schemas.hasHistorySchema.safeParseAsync(request.query);
+    if(!schema.success){
+        response.status(400).json({ error: "Invalid parameters", details: schema.error.issues });
+        return;
+    }
+
+    try{
+
+        const rows = await pool.query(
+            `SELECT provider, range_period FROM history_group WHERE id_group = ? ORDER BY id`,
+            [schema.data.idGroup]
+        );
+
+        response.json(
+            {
+                hasHistory : rows.length > 0,
+                periods    : rows.map(
+                    (row) => {
+                        // range_period is saved as "from/to"
+                        const [fromPeriod, toPeriod] = (row.range_period ?? '').split('/');
+                        return {
+                            provider   : row.provider,
+                            fromPeriod : fromPeriod || null,
+                            toPeriod   : toPeriod || null
+                        };
+                    }
+                )
+            }
+        );
+
+    }catch(e){
+        console.error("Error checking history", e);
+        response.status(500).json({ error: "Error checking history" });
+    }
+
+}
+
+module.exports = { getHistory, hasHistory };
