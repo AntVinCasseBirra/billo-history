@@ -5,6 +5,47 @@ const pool    = require('../pool');
 
 const HISTORY_BATCH_SIZE = 100;
 
+// Flood repeats the whole shop configuration in every receipt: these fields are not returned
+const FLOOD_DEVICE_SUPERFLUOUS = ['placeData', 'companyData', 'settings'];
+
+// Same for the catalog settings of each product. The price applied to the sale is in "price"
+const FLOOD_PRODUCT_SUPERFLUOUS = [
+    'prices',
+    'placesAvailability',
+    'placesAvailabilityConverted',
+    'availability',
+    'roomsSettings',
+    'shippingInfo',
+    'integrations',
+    'colors',
+    'printStations',
+    'printStationsNoRooms'
+];
+
+/**
+ * Remove the superfluous fields from a Flood receipt or document
+ * @param {object} data 
+ */
+function removeSuperfluous(data){
+
+    for(const field of FLOOD_DEVICE_SUPERFLUOUS){
+        delete data?.device?.[field];
+    }
+
+    // Products are in "products" for receipts and in "records" for invoices and credit notes
+    for(const list of [data?.products, data?.records]){
+        if(!Array.isArray(list)){
+            continue;
+        }
+        for(const product of list){
+            for(const field of FLOOD_PRODUCT_SUPERFLUOUS){
+                delete product?.[field];
+            }
+        }
+    }
+
+}
+
 /**
  * Build the response JSON one record at a time, without keeping the batch in memory
  * @param {AsyncIterator} iterator Database rows
@@ -28,10 +69,19 @@ async function* toJson(iterator, current){
             break;
         }
 
-        const head = JSON.stringify({ id: row.id, provider: row.provider, period_date: row.period_date });
+        const data = JSON.parse(row.data);
+        if(row.provider === 'flood'){
+            removeSuperfluous(data);
+        }
 
-        // data is already valid JSON text (checked by the database), so it is sent as is
-        yield `${count > 0 ? ',' : ''}${head.slice(0, -1)},"data":${row.data ?? 'null'}}`;
+        yield (count > 0 ? ',' : '') + JSON.stringify(
+            {
+                id          : row.id,
+                provider    : row.provider,
+                period_date : row.period_date,
+                data        : data
+            }
+        );
 
         count++;
         lastId  = row.id;
@@ -81,7 +131,7 @@ async function getHistory(request, response){
                      ) AS batch
                      JOIN \`${idCorporate}_history\` AS h ON h.id = batch.id
                      ORDER BY batch.id`,
-                // Keep data as text instead of parsing it
+                // Keep data as text: it is parsed one record at a time while answering
                 autoJsonMap: false
             },
             [fromPeriod, toPeriod, cursor, HISTORY_BATCH_SIZE + 1]
