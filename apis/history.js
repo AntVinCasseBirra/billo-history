@@ -1,10 +1,51 @@
+const { pipeline } = require('stream/promises');
+
 const schemas = require('../schema/history.schema');
 const pool    = require('../pool');
 
 const HISTORY_BATCH_SIZE = 500;
 
 /**
+ * Build the response JSON one record at a time, without keeping the batch in memory
+ * @param {AsyncIterator} iterator Database rows
+ * @param {IteratorResult} current First row, already read
+ */
+async function* toJson(iterator, current){
+
+    let count   = 0;
+    let lastId  = null;
+    let hasMore = false;
+
+    yield '{"data":[';
+
+    while(!current.done){
+
+        const row = current.value;
+
+        // Extra record: it only tells that there is another batch
+        if(count === HISTORY_BATCH_SIZE){
+            hasMore = true;
+            break;
+        }
+
+        const head = JSON.stringify({ id: row.id, provider: row.provider, period_date: row.period_date });
+
+        // data is already valid JSON text (checked by the database), so it is sent as is
+        yield `${count > 0 ? ',' : ''}${head.slice(0, -1)},"data":${row.data ?? 'null'}}`;
+
+        count++;
+        lastId  = row.id;
+        current = await iterator.next();
+
+    }
+
+    yield `],"count":${count},"nextCursor":${hasMore ? lastId : null}}`;
+
+}
+
+/**
  * Get history by period, in batches of HISTORY_BATCH_SIZE records.
+ * The response is streamed: rows are read from the database only as fast as the client receives them.
  * To read the next batch, pass the received nextCursor as cursor (null = no more records)
  * @param {import('express').Request} request 
  * @param {import('express').Response} response 
@@ -19,44 +60,68 @@ async function getHistory(request, response){
 
     const { idCorporate, fromPeriod, toPeriod, cursor } = schema.data;
 
+    let connection = null;
+    let rows       = null;
     try{
 
+        connection = await pool.getConnection();
+
+        // The ids are selected first, so data is loaded only for the records of this batch.
         // One extra record tells whether there is another batch
-        const rows = await pool.query(
-            `SELECT id, provider, data, DATE_FORMAT(period_date, '%Y-%m-%d') AS period_date
-             FROM \`${idCorporate}_history\`
-             WHERE period_date BETWEEN ? AND ? AND id > ?
-             ORDER BY id
-             LIMIT ?`,
+        rows = connection.queryStream(
+            {
+                sql:
+                    `SELECT h.id, h.provider, h.data, DATE_FORMAT(h.period_date, '%Y-%m-%d') AS period_date
+                     FROM (
+                        SELECT id
+                        FROM \`${idCorporate}_history\`
+                        WHERE period_date BETWEEN ? AND ? AND id > ?
+                        ORDER BY id
+                        LIMIT ?
+                     ) AS batch
+                     JOIN \`${idCorporate}_history\` AS h ON h.id = batch.id
+                     ORDER BY batch.id`,
+                // Keep data as text instead of parsing it
+                autoJsonMap: false
+            },
             [fromPeriod, toPeriod, cursor, HISTORY_BATCH_SIZE + 1]
         );
 
-        const hasMore = rows.length > HISTORY_BATCH_SIZE;
-        const batch   = rows.slice(0, HISTORY_BATCH_SIZE);
+        // An error after the client has left must not crash the process
+        rows.on('error', () => {});
 
-        response.json(
-            {
-                data: batch.map(
-                    (row) => ({
-                        id          : row.id,
-                        provider    : row.provider,
-                        period_date : row.period_date,
-                        // Depending on the server version the driver may return JSON as a string
-                        data        : typeof row.data === 'string' ? JSON.parse(row.data) : row.data
-                    })
-                ),
-                count      : batch.length,
-                nextCursor : hasMore ? batch[batch.length - 1].id : null
-            }
-        );
+        // Read the first row before answering, so query errors still get a proper status
+        const iterator = rows[Symbol.asyncIterator]();
+        const first    = await iterator.next();
+
+        response.type('json');
+        await pipeline(toJson(iterator, first), response);
 
     }catch(e){
+        // The client left: drop the database connection (the pool replaces it)
+        // instead of keeping it busy to download the unread rows
+        if(e.code === 'ERR_STREAM_PREMATURE_CLOSE'){
+            connection.destroy();
+            connection = null;
+            return;
+        }
         if(e.code === 'ER_NO_SUCH_TABLE'){
             response.status(404).json({ error: "History not found for this corporate" });
             return;
         }
         console.error("Error reading history", e);
-        response.status(500).json({ error: "Error reading history" });
+        // If the response has already started, pipeline has closed it: the client sees it as interrupted
+        if(!response.headersSent){
+            response.status(500).json({ error: "Error reading history" });
+        }
+    }finally{
+        if(connection){
+            // Discard any unread row, otherwise the connection would stay blocked
+            if(rows){
+                rows.close();
+            }
+            await connection.release();
+        }
     }
 
 }
