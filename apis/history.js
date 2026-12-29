@@ -3,7 +3,7 @@ const { pipeline } = require('stream/promises');
 const schemas = require('../schema/history.schema');
 const pool    = require('../pool');
 
-const HISTORY_BATCH_SIZE = 500;
+const HISTORY_BATCH_SIZE = 100;
 
 /**
  * Build the response JSON one record at a time, without keeping the batch in memory
