@@ -50,14 +50,15 @@ function removeSuperfluous(data){
  * Build the response JSON one record at a time, without keeping the batch in memory
  * @param {AsyncIterator} iterator Database rows
  * @param {IteratorResult} current First row, already read
+ * @param {number} total Records in the whole period
  */
-async function* toJson(iterator, current){
+async function* toJson(iterator, current, total){
 
     let count   = 0;
     let lastId  = null;
     let hasMore = false;
 
-    yield '{"data":[';
+    yield `{"total":${total},"data":[`;
 
     while(!current.done){
 
@@ -116,6 +117,12 @@ async function getHistory(request, response){
 
         connection = await pool.getConnection();
 
+        // Records in the whole period, so the client can show progress and remaining time
+        const [{ total }] = await connection.query(
+            `SELECT COUNT(*) AS total FROM \`${idCorporate}_history\` WHERE period_date BETWEEN ? AND ?`,
+            [fromPeriod, toPeriod]
+        );
+
         // The ids are selected first, so data is loaded only for the records of this batch.
         // One extra record tells whether there is another batch
         rows = connection.queryStream(
@@ -145,7 +152,7 @@ async function getHistory(request, response){
         const first    = await iterator.next();
 
         response.type('json');
-        await pipeline(toJson(iterator, first), response);
+        await pipeline(toJson(iterator, first, total), response);
 
     }catch(e){
         // The client left: drop the database connection (the pool replaces it)

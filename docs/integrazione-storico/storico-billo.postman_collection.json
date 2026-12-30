@@ -1,0 +1,754 @@
+{
+  "info": {
+    "name": "Storico Billo - Integrazione",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Lettura dello storico di un gruppo.\n\n**Prima di iniziare** compilate le variabili della collection:\n- `apiKey`: la chiave ricevuta\n- `idGroup`: l'ID del gruppo ricevuto\n\n**Prova passo per passo:** inviate le richieste 1, 2, 3 e poi più volte la 4, finché `nextCursor` è `null`.\n\n**Prova automatica:** Run collection. La richiesta 4 si ripete da sola fino a `maxBlocks` blocchi; avanzamento e tempo residuo si leggono nella Console.\n\nSe `fromPeriod` e `toPeriod` sono vuoti, la richiesta 1 li imposta con il periodo storico Flood."
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "x-api-key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{apiKey}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://history.qfood.it",
+      "type": "string"
+    },
+    {
+      "key": "apiKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "idGroup",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fromPeriod",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "toPeriod",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "maxBlocks",
+      "value": "5",
+      "type": "string"
+    },
+    {
+      "key": "cursor",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "loaded",
+      "value": "0",
+      "type": "string"
+    },
+    {
+      "key": "elapsedMs",
+      "value": "0",
+      "type": "string"
+    },
+    {
+      "key": "blocks",
+      "value": "0",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Flusso di integrazione",
+      "item": [
+        {
+          "name": "1 - Periodi storici",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const v = pm.collectionVariables;",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest('E1 - Chiave mancante (401)');",
+                  "    return;",
+                  "}",
+                  "const body = pm.response.json();",
+                  "pm.test('Struttura della risposta', () => {",
+                  "    pm.expect(body.hasHistory).to.be.a('boolean');",
+                  "    pm.expect(body.periods).to.be.an('array');",
+                  "});",
+                  "const flood = body.periods.find((p) => p.provider === 'flood');",
+                  "if (!flood) {",
+                  "    console.log('Nessuno storico Flood: si procede con Billo.');",
+                  "    pm.execution.setNextRequest('E1 - Chiave mancante (401)');",
+                  "    return;",
+                  "}",
+                  "if (!v.get('fromPeriod')) v.set('fromPeriod', flood.fromPeriod);",
+                  "if (!v.get('toPeriod')) v.set('toPeriod', flood.toPeriod);",
+                  "console.log('Storico Flood dal ' + flood.fromPeriod + ' al ' + flood.toPeriod);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/hasHistory?idGroup={{idGroup}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "hasHistory"
+              ],
+              "query": [
+                {
+                  "key": "idGroup",
+                  "value": "{{idGroup}}",
+                  "description": "ID del gruppo"
+                }
+              ]
+            },
+            "description": "Da chiamare per prima. Dice se il gruppo ha uno storico, con quale provider e per quali date.\n\n- Il periodo richiesto cade in un periodo `flood`: proseguire con 2, 3 e 4.\n- Altrimenti: usare il flusso Billo attuale, senza chiamare 2, 3 e 4."
+          },
+          "response": [
+            {
+              "name": "Storico Flood presente",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/hasHistory?idGroup={{idGroup}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "hasHistory"
+                  ],
+                  "query": [
+                    {
+                      "key": "idGroup",
+                      "value": "{{idGroup}}",
+                      "description": "ID del gruppo"
+                    }
+                  ]
+                }
+              },
+              "code": 200,
+              "status": "OK",
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"hasHistory\": true,\n  \"periods\": [\n    {\n      \"provider\": \"flood\",\n      \"fromPeriod\": \"2024-01-01\",\n      \"toPeriod\": \"2026-12-11\"\n    }\n  ]\n}"
+            },
+            {
+              "name": "Nessuno storico: usare Billo",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/hasHistory?idGroup={{idGroup}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "hasHistory"
+                  ],
+                  "query": [
+                    {
+                      "key": "idGroup",
+                      "value": "{{idGroup}}",
+                      "description": "ID del gruppo"
+                    }
+                  ]
+                }
+              },
+              "code": 200,
+              "status": "OK",
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"hasHistory\": false,\n  \"periods\": []\n}"
+            }
+          ]
+        },
+        {
+          "name": "2 - Dati del gruppo Flood",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test('Gruppo, aziende e negozi presenti', () => {",
+                  "        const body = pm.response.json();",
+                  "        pm.expect(body.group).to.be.an('object');",
+                  "        pm.expect(body.companies).to.be.an('array');",
+                  "        pm.expect(body.stores).to.be.an('array');",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/flood/getGroup?idGroup={{idGroup}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "flood",
+                "getGroup"
+              ],
+              "query": [
+                {
+                  "key": "idGroup",
+                  "value": "{{idGroup}}",
+                  "description": "ID del gruppo"
+                }
+              ]
+            },
+            "description": "Solo se il periodo è Flood. Restituisce gruppo, aziende e negozi: servono per mostrare i nomi al posto degli ID presenti nei record. Una chiamata per sessione è sufficiente."
+          },
+          "response": [
+            {
+              "name": "Dati del gruppo (ridotto)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/flood/getGroup?idGroup={{idGroup}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "flood",
+                    "getGroup"
+                  ],
+                  "query": [
+                    {
+                      "key": "idGroup",
+                      "value": "{{idGroup}}",
+                      "description": "ID del gruppo"
+                    }
+                  ]
+                }
+              },
+              "code": 200,
+              "status": "OK",
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"idGroup\": 123,\n  \"group\": {\n    \"_id\": \"group-1\",\n    \"name\": \"Gruppo di esempio\"\n  },\n  \"companies\": [\n    {\n      \"_id\": \"company-1\",\n      \"name\": \"Azienda di esempio\"\n    }\n  ],\n  \"stores\": [\n    {\n      \"_id\": \"store-1\",\n      \"companyId\": \"company-1\",\n      \"name\": \"Negozio di esempio\",\n      \"paymentTypes\": [\n        {\n          \"id\": \"pay-1\",\n          \"name\": \"Carta\"\n        }\n      ]\n    }\n  ]\n}"
+            },
+            {
+              "name": "Gruppo non trovato",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/flood/getGroup?idGroup={{idGroup}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "flood",
+                    "getGroup"
+                  ],
+                  "query": [
+                    {
+                      "key": "idGroup",
+                      "value": "{{idGroup}}",
+                      "description": "ID del gruppo"
+                    }
+                  ]
+                }
+              },
+              "code": 404,
+              "status": "Not Found",
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"error\": \"Group not found\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "3 - Primo blocco",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const v = pm.collectionVariables;",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest('E1 - Chiave mancante (401)');",
+                  "    return;",
+                  "}",
+                  "const body = pm.response.json();",
+                  "pm.test('Struttura del blocco', () => {",
+                  "    pm.expect(body).to.have.all.keys('total', 'data', 'count', 'nextCursor');",
+                  "    pm.expect(body.data).to.have.lengthOf(body.count);",
+                  "});",
+                  "pm.test('Record nel periodo richiesto, in ordine di id', () => {",
+                  "    let last = Number(0);",
+                  "    body.data.forEach((r) => {",
+                  "        pm.expect(r.id).to.be.above(last);",
+                  "        pm.expect(r.period_date >= v.get('fromPeriod') && r.period_date <= v.get('toPeriod')).to.eql(true);",
+                  "        last = r.id;",
+                  "    });",
+                  "});",
+                  "const loaded = 0 + body.count;",
+                  "const elapsed = 0 + pm.response.responseTime;",
+                  "const blocks = 0 + 1;",
+                  "v.set('loaded', loaded);",
+                  "v.set('elapsedMs', elapsed);",
+                  "v.set('blocks', blocks);",
+                  "v.set('cursor', body.nextCursor === null ? '' : body.nextCursor);",
+                  "const seconds = loaded ? Math.round((elapsed / loaded) * (body.total - loaded) / 1000) : 0;",
+                  "console.log('Blocco ' + blocks + ': ' + loaded + ' record su ' + body.total + ', tempo residuo stimato ' + seconds + ' s');",
+                  "if (body.nextCursor === null) {",
+                  "    pm.test('Lettura completa: caricati tutti i record', () => pm.expect(loaded).to.eql(body.total));",
+                  "    pm.execution.setNextRequest('E1 - Chiave mancante (401)');",
+                  "} else if (blocks >= Number(v.get('maxBlocks'))) {",
+                  "    console.log('Fermato a maxBlocks = ' + v.get('maxBlocks') + '. Aumentate la variabile per leggere tutto.');",
+                  "    pm.execution.setNextRequest('E1 - Chiave mancante (401)');",
+                  "} else {",
+                  "    pm.execution.setNextRequest('4 - Blocco successivo');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/getHistory?idCorporate={{idGroup}}&fromPeriod={{fromPeriod}}&toPeriod={{toPeriod}}&cursor=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "getHistory"
+              ],
+              "query": [
+                {
+                  "key": "idCorporate",
+                  "value": "{{idGroup}}",
+                  "description": "Stesso valore di idGroup"
+                },
+                {
+                  "key": "fromPeriod",
+                  "value": "{{fromPeriod}}",
+                  "description": "YYYY-MM-DD, incluso"
+                },
+                {
+                  "key": "toPeriod",
+                  "value": "{{toPeriod}}",
+                  "description": "YYYY-MM-DD, incluso"
+                },
+                {
+                  "key": "cursor",
+                  "value": "0",
+                  "description": "0 per il primo blocco, poi il nextCursor ricevuto"
+                }
+              ]
+            },
+            "description": "Primo blocco (massimo 500 record). `total` è il numero di record di tutto il periodo: con `count` serve per avanzamento e tempo residuo.\n\nIl `nextCursor` ricevuto viene salvato per la richiesta 4."
+          },
+          "response": [
+            {
+              "name": "Primo blocco (ridotto a un record)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/getHistory?idCorporate={{idGroup}}&fromPeriod={{fromPeriod}}&toPeriod={{toPeriod}}&cursor=0",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "getHistory"
+                  ],
+                  "query": [
+                    {
+                      "key": "idCorporate",
+                      "value": "{{idGroup}}",
+                      "description": "Stesso valore di idGroup"
+                    },
+                    {
+                      "key": "fromPeriod",
+                      "value": "{{fromPeriod}}",
+                      "description": "YYYY-MM-DD, incluso"
+                    },
+                    {
+                      "key": "toPeriod",
+                      "value": "{{toPeriod}}",
+                      "description": "YYYY-MM-DD, incluso"
+                    },
+                    {
+                      "key": "cursor",
+                      "value": "0",
+                      "description": "0 per il primo blocco, poi il nextCursor ricevuto"
+                    }
+                  ]
+                }
+              },
+              "code": 200,
+              "status": "OK",
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"total\": 1736,\n  \"data\": [\n    {\n      \"id\": 1001,\n      \"provider\": \"flood\",\n      \"period_date\": \"2025-03-01\",\n      \"data\": {\n        \"_id\": \"abc123\",\n        \"receiptType\": \"receipt\",\n        \"date\": \"2025-03-01T12:30:00.000Z\",\n        \"placeId\": \"store-1\",\n        \"finalTotalCheckout\": 24.5,\n        \"finalTotalTax\": 2.23,\n        \"cashAmount\": 0,\n        \"electronicAmount\": 24.5,\n        \"fiscalState\": \"\",\n        \"products\": [\n          {\n            \"name\": {\n              \"it\": \"Prodotto di esempio\"\n            },\n            \"qt\": 2,\n            \"price\": {\n              \"taxed\": 12.25,\n              \"currency\": \"EUR\"\n            }\n          }\n        ]\n      }\n    }\n  ],\n  \"count\": 500,\n  \"nextCursor\": 1500\n}"
+            },
+            {
+              "name": "Periodo senza record",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/getHistory?idCorporate={{idGroup}}&fromPeriod={{fromPeriod}}&toPeriod={{toPeriod}}&cursor=0",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "getHistory"
+                  ],
+                  "query": [
+                    {
+                      "key": "idCorporate",
+                      "value": "{{idGroup}}",
+                      "description": "Stesso valore di idGroup"
+                    },
+                    {
+                      "key": "fromPeriod",
+                      "value": "{{fromPeriod}}",
+                      "description": "YYYY-MM-DD, incluso"
+                    },
+                    {
+                      "key": "toPeriod",
+                      "value": "{{toPeriod}}",
+                      "description": "YYYY-MM-DD, incluso"
+                    },
+                    {
+                      "key": "cursor",
+                      "value": "0",
+                      "description": "0 per il primo blocco, poi il nextCursor ricevuto"
+                    }
+                  ]
+                }
+              },
+              "code": 200,
+              "status": "OK",
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"total\": 0,\n  \"data\": [],\n  \"count\": 0,\n  \"nextCursor\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "4 - Blocco successivo",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('cursor')) {",
+                  "    console.log('Nessun blocco successivo: inviate prima la richiesta 3, oppure la lettura è già finita.');",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const v = pm.collectionVariables;",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code !== 200) {",
+                  "    pm.execution.setNextRequest('E1 - Chiave mancante (401)');",
+                  "    return;",
+                  "}",
+                  "const body = pm.response.json();",
+                  "pm.test('Struttura del blocco', () => {",
+                  "    pm.expect(body).to.have.all.keys('total', 'data', 'count', 'nextCursor');",
+                  "    pm.expect(body.data).to.have.lengthOf(body.count);",
+                  "});",
+                  "pm.test('Record nel periodo richiesto, in ordine di id', () => {",
+                  "    let last = Number(v.get('cursor'));",
+                  "    body.data.forEach((r) => {",
+                  "        pm.expect(r.id).to.be.above(last);",
+                  "        pm.expect(r.period_date >= v.get('fromPeriod') && r.period_date <= v.get('toPeriod')).to.eql(true);",
+                  "        last = r.id;",
+                  "    });",
+                  "});",
+                  "const loaded = Number(v.get('loaded')) + body.count;",
+                  "const elapsed = Number(v.get('elapsedMs')) + pm.response.responseTime;",
+                  "const blocks = Number(v.get('blocks')) + 1;",
+                  "v.set('loaded', loaded);",
+                  "v.set('elapsedMs', elapsed);",
+                  "v.set('blocks', blocks);",
+                  "v.set('cursor', body.nextCursor === null ? '' : body.nextCursor);",
+                  "const seconds = loaded ? Math.round((elapsed / loaded) * (body.total - loaded) / 1000) : 0;",
+                  "console.log('Blocco ' + blocks + ': ' + loaded + ' record su ' + body.total + ', tempo residuo stimato ' + seconds + ' s');",
+                  "if (body.nextCursor === null) {",
+                  "    pm.test('Lettura completa: caricati tutti i record', () => pm.expect(loaded).to.eql(body.total));",
+                  "    pm.execution.setNextRequest('E1 - Chiave mancante (401)');",
+                  "} else if (blocks >= Number(v.get('maxBlocks'))) {",
+                  "    console.log('Fermato a maxBlocks = ' + v.get('maxBlocks') + '. Aumentate la variabile per leggere tutto.');",
+                  "    pm.execution.setNextRequest('E1 - Chiave mancante (401)');",
+                  "} else {",
+                  "    pm.execution.setNextRequest('4 - Blocco successivo');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/getHistory?idCorporate={{idGroup}}&fromPeriod={{fromPeriod}}&toPeriod={{toPeriod}}&cursor={{cursor}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "getHistory"
+              ],
+              "query": [
+                {
+                  "key": "idCorporate",
+                  "value": "{{idGroup}}",
+                  "description": "Stesso valore di idGroup"
+                },
+                {
+                  "key": "fromPeriod",
+                  "value": "{{fromPeriod}}",
+                  "description": "YYYY-MM-DD, incluso"
+                },
+                {
+                  "key": "toPeriod",
+                  "value": "{{toPeriod}}",
+                  "description": "YYYY-MM-DD, incluso"
+                },
+                {
+                  "key": "cursor",
+                  "value": "{{cursor}}",
+                  "description": "0 per il primo blocco, poi il nextCursor ricevuto"
+                }
+              ]
+            },
+            "description": "Da ripetere finché `nextCursor` è `null`. Con Run collection si ripete da sola."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Gestione degli errori",
+      "item": [
+        {
+          "name": "E1 - Chiave mancante (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Risponde 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/hasHistory?idGroup={{idGroup}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "hasHistory"
+              ],
+              "query": [
+                {
+                  "key": "idGroup",
+                  "value": "{{idGroup}}",
+                  "description": "ID del gruppo"
+                }
+              ]
+            },
+            "description": "Senza `x-api-key` la risposta è 401. Non riprovare: verificare la chiave.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "E2 - Date invertite (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Risponde 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/getHistory?idCorporate=1&fromPeriod=2025-02-01&toPeriod=2025-01-01",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "getHistory"
+              ],
+              "query": [
+                {
+                  "key": "idCorporate",
+                  "value": "1"
+                },
+                {
+                  "key": "fromPeriod",
+                  "value": "2025-02-01"
+                },
+                {
+                  "key": "toPeriod",
+                  "value": "2025-01-01"
+                }
+              ]
+            },
+            "description": "Parametri non validi: 400 con il dettaglio in `details`. Non riprovare."
+          },
+          "response": []
+        },
+        {
+          "name": "E3 - Gruppo inesistente (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Risponde 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/flood/getGroup?idGroup=999999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "flood",
+                "getGroup"
+              ],
+              "query": [
+                {
+                  "key": "idGroup",
+                  "value": "999999999"
+                }
+              ]
+            },
+            "description": "Gruppo senza dati Flood: 404. Non riprovare."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
